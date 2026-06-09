@@ -1,0 +1,251 @@
+// AnimeTracker — Prisma Schema
+// Versión: 1.0
+// Base de datos: PostgreSQL
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum EmissionStatus {
+  AIRING      // En emisión
+  FINISHED    // Finalizado
+  UPCOMING    // Próximamente
+  CANCELLED   // Cancelado
+}
+
+enum AnimeType {
+  TV
+  MOVIE
+  OVA
+  ONA
+  SPECIAL
+}
+
+enum WatchStatus {
+  WATCHING    // Viendo
+  COMPLETED   // Visto
+  PENDING     // Pendiente
+  DROPPED     // Abandonado
+  FAVOURITE   // Favorito
+}
+
+enum AccessType {
+  FREE        // Gratuito
+  SUBSCRIPTION // Suscripción
+  RENT        // Alquiler
+  PURCHASE    // Compra
+}
+
+enum AudioType {
+  SUB         // Subtitulado
+  DUB         // Doblado
+  BOTH        // Ambos
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// USERS
+// ─────────────────────────────────────────────────────────────────────────────
+
+model User {
+  id                String    @id @default(uuid())
+  email             String    @unique
+  username          String    @unique
+  passwordHash      String    @map("password_hash")
+  displayName       String?   @map("display_name")
+  avatarUrl         String?   @map("avatar_url")
+  bio               String?
+  isEmailVerified   Boolean   @default(false) @map("is_email_verified")
+  emailVerifyToken  String?   @unique @map("email_verify_token")
+  resetPasswordToken String?  @unique @map("reset_password_token")
+  resetPasswordExpires DateTime? @map("reset_password_expires")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  refreshTokens     RefreshToken[]
+  libraryEntries    LibraryEntry[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id          String    @id @default(uuid())
+  token       String    @unique
+  userId      String    @map("user_id")
+  expiresAt   DateTime  @map("expires_at")
+  revoked     Boolean   @default(false)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@map("refresh_tokens")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ANIME CATALOG
+// ─────────────────────────────────────────────────────────────────────────────
+
+model Anime {
+  id              String          @id @default(uuid())
+  slug            String          @unique
+  title           String
+  titleEnglish    String?         @map("title_english")
+  titleJapanese   String?         @map("title_japanese")
+  synopsis        String?
+  coverImageUrl   String?         @map("cover_image_url")
+  bannerImageUrl  String?         @map("banner_image_url")
+  trailerUrl      String?         @map("trailer_url")
+  type            AnimeType       @default(TV)
+  status          EmissionStatus  @default(FINISHED)
+  episodeCount    Int?            @map("episode_count")
+  episodeDuration Int?            @map("episode_duration") // minutos por episodio
+  score           Float?          // Puntuación global (0.0 - 10.0)
+  popularity      Int?            // Ranking de popularidad
+  season          String?         // "spring", "summer", "fall", "winter"
+  year            Int?
+  studio          String?
+  source          String?         // "manga", "light novel", "original", etc.
+  ageRating       String?         @map("age_rating") // "PG-13", "R17+", etc.
+  createdAt       DateTime        @default(now()) @map("created_at")
+  updatedAt       DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  genres          AnimeGenre[]
+  characters      AnimeCharacter[]
+  streamingLinks  StreamingAvailability[]
+  libraryEntries  LibraryEntry[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([type])
+  @@index([year])
+  @@index([score])
+  @@index([popularity])
+  @@index([title])
+  @@map("animes")
+}
+
+model Genre {
+  id      String       @id @default(uuid())
+  name    String       @unique
+  slug    String       @unique
+
+  // Relations
+  animes  AnimeGenre[]
+
+  @@map("genres")
+}
+
+// Tabla de unión explícita para permitir ordenamiento futuro
+model AnimeGenre {
+  animeId   String  @map("anime_id")
+  genreId   String  @map("genre_id")
+
+  anime     Anime   @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  genre     Genre   @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([animeId, genreId])
+  @@index([genreId])
+  @@map("anime_genres")
+}
+
+model Character {
+  id          String           @id @default(uuid())
+  name        String
+  imageUrl    String?          @map("image_url")
+  description String?
+
+  // Relations
+  animes      AnimeCharacter[]
+
+  @@map("characters")
+}
+
+model AnimeCharacter {
+  animeId     String     @map("anime_id")
+  characterId String     @map("character_id")
+  role        String     @default("SUPPORTING") // "MAIN" | "SUPPORTING"
+  voiceActor  String?    @map("voice_actor")
+
+  anime       Anime      @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  character   Character  @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@id([animeId, characterId])
+  @@index([animeId])
+  @@map("anime_characters")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// STREAMING
+// ─────────────────────────────────────────────────────────────────────────────
+
+model StreamingPlatform {
+  id          String                  @id @default(uuid())
+  name        String                  @unique // "Crunchyroll", "Netflix", "Funimation"...
+  slug        String                  @unique
+  logoUrl     String?                 @map("logo_url")
+  websiteUrl  String?                 @map("website_url")
+
+  // Relations
+  availability StreamingAvailability[]
+
+  @@map("streaming_platforms")
+}
+
+model StreamingAvailability {
+  id          String            @id @default(uuid())
+  animeId     String            @map("anime_id")
+  platformId  String            @map("platform_id")
+  accessType  AccessType        @default(SUBSCRIPTION) @map("access_type")
+  audioType   AudioType         @default(SUB) @map("audio_type")
+  url         String?           // Link directo al anime en la plataforma
+  region      String?           // "AR", "US", "GLOBAL", etc.
+
+  // Relations
+  anime       Anime             @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  platform    StreamingPlatform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@unique([animeId, platformId, audioType, region])
+  @@index([animeId])
+  @@index([platformId])
+  @@map("streaming_availability")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// LIBRARY
+// ─────────────────────────────────────────────────────────────────────────────
+
+model LibraryEntry {
+  id              String      @id @default(uuid())
+  userId          String      @map("user_id")
+  animeId         String      @map("anime_id")
+  status          WatchStatus @default(PENDING)
+  episodesWatched Int         @default(0) @map("episodes_watched")
+  personalScore   Float?      @map("personal_score") // 0.0 - 10.0
+  notes           String?
+  startedAt       DateTime?   @map("started_at")
+  finishedAt      DateTime?   @map("finished_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  // Relations
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anime           Anime       @relation(fields: [animeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, animeId])
+  @@index([userId])
+  @@index([userId, status])
+  @@map("library_entries")
+}

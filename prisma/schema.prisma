@@ -1,0 +1,169 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AnimeStatus {
+  AIRING
+  FINISHED
+  UPCOMING
+  CANCELLED
+}
+
+enum AnimeType {
+  TV
+  MOVIE
+  OVA
+  ONA
+  SPECIAL
+}
+
+enum WatchStatus {
+  WATCHING
+  COMPLETED
+  PLAN_TO_WATCH
+  DROPPED
+}
+
+model User {
+  id           String      @id @default(uuid())
+  email        String      @unique
+  username     String      @unique
+  displayName  String?
+  avatarUrl    String?
+  favorites    Favorite[]
+  watchlist    Watchlist[]
+  reviews      Review[]
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([email])
+}
+
+model Anime {
+  id              String       @id @default(uuid())
+  slug            String       @unique
+  title           String
+  titleEnglish    String?
+  titleJapanese   String?
+  synopsis        String
+  coverImageUrl   String?
+  bannerImageUrl  String?
+  type            AnimeType    @default(TV)
+  status          AnimeStatus  @default(FINISHED)
+  episodeCount    Int?
+  episodeDuration Int?
+  score           Float?
+  popularity      Int?
+  season          String?
+  year            Int?
+  source          String?
+  ageRating       String?
+  genres          AnimeGenre[]
+  studios         AnimeStudio[]
+  favorites       Favorite[]
+  watchlist       Watchlist[]
+  reviews         Review[]
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  @@index([title])
+  @@index([slug])
+  @@index([status])
+  @@index([score])
+  @@index([popularity])
+  @@index([year])
+}
+
+model Genre {
+  id        String       @id @default(uuid())
+  name      String       @unique
+  slug      String       @unique
+  animes    AnimeGenre[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([slug])
+}
+
+model Studio {
+  id        String        @id @default(uuid())
+  name      String        @unique
+  slug      String        @unique
+  animes    AnimeStudio[]
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([slug])
+}
+
+model AnimeGenre {
+  animeId String
+  genreId String
+  anime   Anime  @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  genre   Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([animeId, genreId])
+  @@index([genreId])
+}
+
+model AnimeStudio {
+  animeId  String
+  studioId String
+  anime    Anime  @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  studio   Studio @relation(fields: [studioId], references: [id], onDelete: Cascade)
+
+  @@id([animeId, studioId])
+  @@index([studioId])
+}
+
+model Favorite {
+  id        String   @id @default(uuid())
+  userId    String
+  animeId   String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anime     Anime    @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, animeId])
+  @@index([userId])
+  @@index([animeId])
+}
+
+model Watchlist {
+  id              String      @id @default(uuid())
+  userId          String
+  animeId         String
+  status          WatchStatus @default(PLAN_TO_WATCH)
+  episodesWatched Int         @default(0)
+  personalScore   Float?
+  notes           String?
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anime           Anime       @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([userId, animeId])
+  @@index([userId, status])
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  userId    String
+  animeId   String
+  rating    Int
+  title     String
+  body      String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  anime     Anime    @relation(fields: [animeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, animeId])
+  @@index([animeId])
+  @@index([rating])
+}
